@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: apkk-backend
+    runtime: node
+    plan: free
+    region: singapore # closest to India; change if needed
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: PORT
+        value: "10000"
+      - key: MONGO_URI
+        sync: false # set manually in dashboard (Atlas URI)
+      - key: JWT_SECRET
+        generateValue: true # Render auto-generates a strong secret
+      - key: JWT_EXPIRES_IN
+        value: "7d"
+      - key: API_KEY_PREFIX
+        value: "apk_"
+      - key: RATE_LIMIT_WINDOW_MS
+        value: "60000"
+      - key: RATE_LIMIT_MAX
+        value: "120"
