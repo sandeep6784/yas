@@ -1,7 +1,7 @@
 # APKK Backend — Surveillance Data Ingestion API
 
 Node.js + Express + MongoDB (Mongoose) + TypeScript REST API that receives and stores
-Calls, SMS and Notifications synced from Android devices.
+call logs synced from Android devices. Lenient ingest — missing fields get defaults.
 
 ## Project structure
 
@@ -13,11 +13,9 @@ src/
   models/
     Device.ts               # deviceId (unique), apiKey hash, lastSeen, isActive
     CallLog.ts              # callerNumber, type, duration, timestamp, device_id
-    Sms.ts                  # senderNumber, messageBody, direction, timestamp, device_id
-    Notification.ts         # app_name, title, body, contentHash, timestamp, device_id
   controllers/
     authController.ts       # POST /api/auth/register
-    syncController.ts       # POST /api/data/sync (bulk upsert)
+    syncController.ts       # POST /api/data/sync (call logs only, lenient)
     dashboardController.ts  # GET /api/dashboard/recent, /stats
   routes/
     auth.ts  data.ts  dashboard.ts
@@ -90,12 +88,6 @@ curl -X POST http://localhost:5000/api/data/sync \
   -d '{
     "calls": [
       {"callerNumber": "+911234567890", "type": "incoming", "duration": 42, "timestamp": "2026-12-22T10:00:00Z"}
-    ],
-    "sms": [
-      {"senderNumber": "+919999999999", "messageBody": "hello", "direction": "inbound", "timestamp": "2026-12-22T10:01:00Z"}
-    ],
-    "notifications": [
-      {"app_name": "WhatsApp", "title": "New message", "body": "Hi", "timestamp": "2026-12-22T10:02:00Z"}
     ]
   }'
 ```
@@ -112,9 +104,19 @@ curl -X POST http://localhost:5000/api/data/sync -d '{...}'
 -H "X-API-Key: <deviceId>:<key>"
 ```
 
-Each record is upserted on `(device_id, natural key, timestamp)` so re-sending
+Call records are **leniently validated** — nothing is rejected. Missing or invalid
+fields fall back to defaults:
+
+| Field | Default when missing/invalid |
+|---|---|
+| `callerNumber` | `"unknown"` (a bare string/number is treated as the number) |
+| `type` | `"incoming"` (must be `incoming`/`outgoing`/`missed` to be kept) |
+| `duration` | `0` |
+| `timestamp` | current time |
+
+Each record is upserted on `(device_id, callerNumber, timestamp)` so re-sending
 the same batch is idempotent. Response reports `inserted` / `updated` / `rejected`
-counts per collection.
+counts (only over-1000-item overflow counts as rejected).
 
 ### 3. Dashboard endpoints
 
@@ -126,11 +128,10 @@ curl http://localhost:5000/api/dashboard/stats   -H "Authorization: Bearer <jwt>
 
 ## Design notes
 
-- **Upsert strategy:** `bulkWrite` with `updateOne` + `upsert` per collection —
+- **Upsert strategy:** `bulkWrite` with `updateOne` + `upsert` —
   one DB round-trip per batch, unordered so one bad doc doesn't fail the batch.
-- **Dedupe:** unique compound indexes on `(device_id, callerNumber|senderNumber,
-  timestamp)` for calls/SMS; notifications dedupe on a SHA-256 `contentHash`
-  (keeps the index key small and fixed-size).
+- **Dedupe:** unique compound index on `(device_id, callerNumber, timestamp)`
+  prevents duplicate call-log syncs.
 - **Indexes:** `timestamp` and `device_id` indexed on every collection;
   `(device_id, timestamp)` compound for per-device timelines.
 - **Rate limiting:** global per-IP limiter (default 120 req/min) plus a stricter
