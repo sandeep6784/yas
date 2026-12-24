@@ -1,14 +1,13 @@
 import { Router } from 'express';
-import { authMiddleware } from '../middleware/auth';
+import { optionalAuth } from '../middleware/auth';
 import { syncLimiter } from '../middleware/rateLimiter';
 import { syncData } from '../controllers/syncController';
 
 const router = Router();
 
-// All data endpoints require JWT (Bearer) or API key (X-API-Key).
-router.use(authMiddleware);
-
-// Stricter per-IP limiter on top of the global one for bulk ingestion.
-router.post('/sync', syncLimiter, syncData);
+// Public ingest: anyone can POST data. If valid credentials are supplied the
+// records are attributed to that device; otherwise they go to "public-ingest".
+// Rate limiting still applies per IP to prevent spam.
+router.post('/sync', syncLimiter, optionalAuth, syncData);
 
 export default router;

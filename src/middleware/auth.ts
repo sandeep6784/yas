@@ -11,6 +11,65 @@ export interface AuthRequest extends Request {
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev_secret_change_me';
 
+// Cached promise for the fallback "public" device used by open ingest routes.
+let publicDevicePromise: Promise<InstanceType<typeof Device> | null> | null = null;
+
+/**
+ * Get-or-create the default device that anonymous (unauthenticated) sync
+ * requests are attributed to. Cached so we only hit the DB once.
+ */
+function getPublicDevice(): Promise<InstanceType<typeof Device> | null> {
+  if (!publicDevicePromise) {
+    publicDevicePromise = Device.findOneAndUpdate(
+      { deviceId: 'public-ingest' },
+      {
+        $setOnInsert: {
+          name: 'Public Ingest',
+          apiKey: hashApiKey(crypto.randomBytes(32).toString('hex')),
+          isActive: true,
+        },
+      },
+      { upsert: true, new: true }
+    ).catch((err) => {
+      publicDevicePromise = null; // allow retry on next request
+      throw err;
+    });
+  }
+  return publicDevicePromise;
+}
+
+/**
+ * Optional-auth variant for public ingest endpoints:
+ * - Valid credentials (JWT or API key) → attributed to that device.
+ * - No credentials at all → attributed to the shared "public-ingest" device.
+ * - Invalid credentials → 401 (a wrong key is likely a client bug).
+ */
+export async function optionalAuth(
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const hasAuth =
+    req.headers.authorization?.startsWith('Bearer ') ||
+    Boolean(req.headers['x-api-key']);
+
+  if (hasAuth) {
+    return authMiddleware(req, res, next);
+  }
+
+  try {
+    const device = await getPublicDevice();
+    if (!device) {
+      res.status(503).json({ error: 'Ingest unavailable' });
+      return;
+    }
+    req.device = device;
+    next();
+  } catch {
+    res.status(500).json({ error: 'Internal server error' });
+  }
+}
+
 /**
  * Accepts either:
  *   Authorization: Bearer <jwt>

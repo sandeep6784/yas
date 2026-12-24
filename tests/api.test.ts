@@ -48,9 +48,10 @@ describe('sync', () => {
     ],
   };
 
-  it('rejects unauthenticated requests', async () => {
+  it('accepts unauthenticated requests via public-ingest device', async () => {
     const res = await request(app).post('/api/data/sync').send(payload);
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
+    expect(res.body.deviceId).toBe('public-ingest');
   });
 
   it('accepts JWT auth and upserts batch', async () => {
@@ -83,14 +84,15 @@ describe('dashboard', () => {
       .get('/api/dashboard/recent')
       .set('Authorization', `Bearer ${token}`);
     expect(recent.status).toBe(200);
-    expect(recent.body.count).toBe(3);
+    // 3 records from the JWT device + 3 from the unauthenticated public-ingest device
+    expect(recent.body.count).toBe(6);
 
     const stats = await request(app)
       .get('/api/dashboard/stats')
       .set('Authorization', `Bearer ${token}`);
     expect(stats.status).toBe(200);
-    expect(stats.body.today.calls).toBe(1);
-    expect(stats.body.today.sms).toBe(1);
-    expect(stats.body.activeDevices).toBe(1);
+    expect(stats.body.today.calls).toBe(2);
+    expect(stats.body.today.sms).toBe(2);
+    expect(stats.body.activeDevices).toBe(2);
   });
 });

@@ -77,11 +77,15 @@ Response:
 
 > Save `apiKey` on the device — only its SHA-256 hash is stored server-side.
 
-### 2. Sync data (bulk)
+### 2. Sync data (bulk) — OPEN endpoint
+
+`/api/data/sync` is a **public ingest endpoint** — no credentials required.
+Anyone can POST data; unauthenticated records are attributed to the shared
+`public-ingest` device. If you DO send valid credentials, records are
+attributed to that device instead:
 
 ```bash
 curl -X POST http://localhost:5000/api/data/sync \
-  -H "Authorization: Bearer <jwt>" \
   -H "Content-Type: application/json" \
   -d '{
     "calls": [
@@ -96,10 +100,16 @@ curl -X POST http://localhost:5000/api/data/sync \
   }'
 ```
 
-Or authenticate with the API key instead of JWT:
+Credentials are optional:
 
 ```bash
--H "X-API-Key: dev_ab12cd34ef56:apk_<raw-key>"
+# No auth at all — goes to public-ingest device
+curl -X POST http://localhost:5000/api/data/sync -d '{...}'
+
+# Or attribute to a specific device
+-H "Authorization: Bearer <jwt>"
+# or
+-H "X-API-Key: <deviceId>:<key>"
 ```
 
 Each record is upserted on `(device_id, natural key, timestamp)` so re-sending
